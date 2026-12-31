@@ -1,5 +1,6 @@
 from typing import Callable
-from fastapi import Depends, Header
+from fastapi import Depends
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 import jwt
 from app.core.database import get_db
@@ -7,15 +8,17 @@ from app.core.exceptions import AppError
 from app.core.security import decode_access_token
 from app.models import User, UserRole
 
+bearer_scheme = HTTPBearer(auto_error=False)
+
 
 def get_current_user(
-    authorization: str | None = Header(default=None),
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> User:
-    if not authorization or not authorization.startswith("Bearer "):
+    if not credentials or credentials.scheme.lower() != "bearer":
         raise AppError(401, "UNAUTHORIZED", "Token Bearer requerido.")
 
-    token = authorization.split(" ", 1)[1].strip()
+    token = credentials.credentials.strip()
     try:
         payload = decode_access_token(token)
         user_id = int(payload.get("sub", ""))

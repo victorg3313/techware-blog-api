@@ -4,6 +4,8 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1.auth import router as auth_router
+from app.api.v1.posts import router as posts_router
+from app.api.v1.taxonomies import router as taxonomies_router
 from app.core.exceptions import register_exception_handlers
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -32,6 +34,8 @@ app.add_middleware(
 
 register_exception_handlers(app)
 app.include_router(auth_router)
+app.include_router(taxonomies_router)
+app.include_router(posts_router)
 
 
 @app.get("/api/health", tags=["Health"])

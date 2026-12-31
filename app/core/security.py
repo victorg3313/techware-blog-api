@@ -4,6 +4,7 @@ from typing import Optional
 import jwt
 from passlib.context import CryptContext
 
+
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "cambia-esta-clave-por-una-segura")
