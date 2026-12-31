@@ -2,8 +2,6 @@
 
 API REST construida con **FastAPI** y **SQLAlchemy** para el blog de TECHWARE. Este proyecto maneja usuarios, artículos (públicos y borradores), categorías, etiquetas y comentarios, con seguridad mediante tokens JWT, permisos por rol (RBAC), caché en memoria con invalidación automática y protección contra abusos (Rate Limiting `429`).
 
-> **¿Qué es una API REST en palabras simples?** Es como un "mesero" entre una aplicación (por ejemplo, una página web o app móvil) y la base de datos. Tú le envías una petición (como "dame los artículos publicados" o "inicia sesión") y la API responde con datos en formato JSON y un código de estado (como `200` todo bien, `401` no autenticado, `403` sin permiso, `404` no encontrado o `429` demasiadas peticiones).
-
 ---
 
 ## Tabla de contenidos
