@@ -1,6 +1,6 @@
 import math
 from typing import Optional
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 import jwt
@@ -8,6 +8,7 @@ from app.core.cache import posts_cache
 from app.core.database import get_db
 from app.core.deps import bearer_scheme, get_current_user, require_role
 from app.core.exceptions import AppError
+from app.core.limiter import limiter
 from app.core.security import decode_access_token
 from app.models import Category, Comment, Post, PostStatus, Tag, User, UserRole
 from app.schemas.blog import (
@@ -27,6 +28,7 @@ router = APIRouter(prefix="/api/v1/posts", tags=["Posts & Comments"])
 def _get_optional_user(
     credentials: HTTPAuthorizationCredentials | None, db: Session
 ) -> Optional[User]:
+    """Obtiene el usuario autenticado si existe un Bearer token válido; si no, retorna None."""
     if not credentials or credentials.scheme.lower() != "bearer":
         return None
     token = credentials.credentials.strip()
@@ -39,6 +41,7 @@ def _get_optional_user(
 
 
 def _unique_slug(base_title: str, db: Session, exclude_post_id: Optional[int] = None) -> str:
+    """Genera un slug único para un artículo evitando colisiones."""
     base_slug = slugify(base_title)
     candidate = base_slug
     counter = 2
@@ -62,6 +65,7 @@ def list_posts(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ):
+    """Lista artículos con paginación, búsqueda y filtros; aplica caché para público y rol user."""
     current_user = _get_optional_user(credentials, db)
     is_public_or_user = current_user is None or current_user.role == UserRole.user
 
@@ -115,6 +119,7 @@ def get_post(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ):
+    """Obtiene un artículo por ID o slug; protege borradores devolviendo 404 si no es dueño/admin."""
     if id_or_slug.isdigit():
         post = db.query(Post).filter(Post.id == int(id_or_slug)).first()
     else:
@@ -140,6 +145,7 @@ def create_post(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.author, UserRole.admin)),
 ):
+    """Crea un artículo (author/admin) e invalida la caché de posts."""
     if payload.category_id is not None:
         cat = db.query(Category).filter(Category.id == payload.category_id).first()
         if not cat:
@@ -172,6 +178,7 @@ def update_post(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.author, UserRole.admin)),
 ):
+    """Actualiza un artículo si es el autor o admin, e invalida la caché."""
     post = db.query(Post).filter(Post.id == post_id).first()
     if not post:
         raise AppError(404, "POST_NOT_FOUND", "Artículo no encontrado.")
@@ -206,6 +213,7 @@ def delete_post(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.author, UserRole.admin)),
 ):
+    """Elimina un artículo si es el autor o admin, e invalida la caché."""
     post = db.query(Post).filter(Post.id == post_id).first()
     if not post:
         raise AppError(404, "POST_NOT_FOUND", "Artículo no encontrado.")
@@ -220,6 +228,7 @@ def delete_post(
 
 @router.get("/{post_id}/comments", response_model=list[CommentResponse])
 def list_comments(post_id: int, db: Session = Depends(get_db)):
+    """Lista los comentarios de un artículo."""
     post = db.query(Post).filter(Post.id == post_id).first()
     if not post:
         raise AppError(404, "POST_NOT_FOUND", "Artículo no encontrado.")
@@ -227,12 +236,15 @@ def list_comments(post_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/{post_id}/comments", response_model=CommentResponse, status_code=201)
+@limiter.limit("10/minute")
 def create_comment(
+    request: Request,
     post_id: int,
     payload: CommentCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """Crea un comentario autenticado con límite de 10 peticiones por minuto por IP."""
     post = db.query(Post).filter(Post.id == post_id).first()
     if not post:
         raise AppError(404, "POST_NOT_FOUND", "Artículo no encontrado.")
@@ -256,6 +268,7 @@ def update_comment(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """Edita un comentario si es el dueño o admin."""
     comment = (
         db.query(Comment)
         .filter(Comment.id == comment_id, Comment.post_id == post_id)
@@ -280,6 +293,7 @@ def delete_comment(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """Elimina un comentario si es el dueño o admin."""
     comment = (
         db.query(Comment)
         .filter(Comment.id == comment_id, Comment.post_id == post_id)
