@@ -1,0 +1,16 @@
+# Python
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# variables de entorno
+.env
+
+# base de datos
+*.db
+*.sqlite3
+
+
+.vscode/
+.DS_Store
