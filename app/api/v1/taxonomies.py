@@ -29,11 +29,12 @@ def create_category(
     db: Session = Depends(get_db),
     _=Depends(require_role(UserRole.admin)),
 ):
-    slug = slugify(payload.name)
-    if db.query(Category).filter((Category.name == payload.name) | (Category.slug == slug)).first():
+    name = payload.name.strip()
+    slug = slugify(name)
+    if db.query(Category).filter((Category.name == name) | (Category.slug == slug)).first():
         raise AppError(400, "CATEGORY_EXISTS", "La categoría ya existe.")
 
-    category = Category(name=payload.name.strip(), slug=slug)
+    category = Category(name=name, slug=slug)
     db.add(category)
     db.commit()
     db.refresh(category)
@@ -52,8 +53,18 @@ def update_category(
     if not category:
         raise AppError(404, "CATEGORY_NOT_FOUND", "Categoría no encontrada.")
 
-    category.name = payload.name.strip()
-    category.slug = slugify(payload.name)
+    name = payload.name.strip()
+    slug = slugify(name)
+    exists = (
+        db.query(Category)
+        .filter(((Category.name == name) | (Category.slug == slug)), Category.id != category_id)
+        .first()
+    )
+    if exists:
+        raise AppError(400, "CATEGORY_EXISTS", "Ya existe otra categoría con ese nombre.")
+
+    category.name = name
+    category.slug = slug
     db.commit()
     db.refresh(category)
     posts_cache.invalidate_prefix("posts:")
@@ -86,11 +97,12 @@ def create_tag(
     db: Session = Depends(get_db),
     _=Depends(require_role(UserRole.admin)),
 ):
-    slug = slugify(payload.name)
-    if db.query(Tag).filter((Tag.name == payload.name) | (Tag.slug == slug)).first():
+    name = payload.name.strip()
+    slug = slugify(name)
+    if db.query(Tag).filter((Tag.name == name) | (Tag.slug == slug)).first():
         raise AppError(400, "TAG_EXISTS", "La etiqueta ya existe.")
 
-    tag = Tag(name=payload.name.strip(), slug=slug)
+    tag = Tag(name=name, slug=slug)
     db.add(tag)
     db.commit()
     db.refresh(tag)
@@ -109,8 +121,18 @@ def update_tag(
     if not tag:
         raise AppError(404, "TAG_NOT_FOUND", "Etiqueta no encontrada.")
 
-    tag.name = payload.name.strip()
-    tag.slug = slugify(payload.name)
+    name = payload.name.strip()
+    slug = slugify(name)
+    exists = (
+        db.query(Tag)
+        .filter(((Tag.name == name) | (Tag.slug == slug)), Tag.id != tag_id)
+        .first()
+    )
+    if exists:
+        raise AppError(400, "TAG_EXISTS", "Ya existe otra etiqueta con ese nombre.")
+
+    tag.name = name
+    tag.slug = slug
     db.commit()
     db.refresh(tag)
     posts_cache.invalidate_prefix("posts:")

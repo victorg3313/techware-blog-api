@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from app.models import PostStatus
 
 
@@ -85,15 +85,31 @@ class PaginatedPostsResponse(BaseModel):
     page: int
     limit: int
     total: int
-    total_pages: int
+    totalPages: int
 
 
 class CommentCreate(BaseModel):
     content: str = Field(min_length=1, max_length=2000)
 
+    @field_validator("content")
+    @classmethod
+    def no_blank_spaces(cls, v: str) -> str:
+        stripped = v.strip()
+        if not stripped:
+            raise ValueError("El comentario no puede estar vacío ni contener solo espacios.")
+        return stripped
+
 
 class CommentUpdate(BaseModel):
     content: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("content")
+    @classmethod
+    def no_blank_spaces(cls, v: str) -> str:
+        stripped = v.strip()
+        if not stripped:
+            raise ValueError("El comentario no puede estar vacío ni contener solo espacios.")
+        return stripped
 
 
 class CommentResponse(BaseModel):
