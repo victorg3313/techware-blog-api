@@ -1,15 +1,31 @@
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.models import PostStatus
 
 
 class CategoryCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     name: str = Field(min_length=2, max_length=100)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        if not v:
+            raise ValueError("El nombre de la categoría no puede estar vacío.")
+        return v
 
 
 class CategoryUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     name: str = Field(min_length=2, max_length=100)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        if not v:
+            raise ValueError("El nombre de la categoría no puede estar vacío.")
+        return v
 
 
 class CategoryResponse(BaseModel):
@@ -22,11 +38,27 @@ class CategoryResponse(BaseModel):
 
 
 class TagCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     name: str = Field(min_length=2, max_length=80)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        if not v:
+            raise ValueError("El nombre de la etiqueta no puede estar vacío.")
+        return v
 
 
 class TagUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     name: str = Field(min_length=2, max_length=80)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        if not v:
+            raise ValueError("El nombre de la etiqueta no puede estar vacío.")
+        return v
 
 
 class TagResponse(BaseModel):
@@ -39,19 +71,49 @@ class TagResponse(BaseModel):
 
 
 class PostCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     title: str = Field(min_length=3, max_length=220)
     content: str = Field(min_length=10)
     status: PostStatus = PostStatus.draft
     category_id: Optional[int] = None
     tag_ids: list[int] = Field(default_factory=list)
 
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, v: str) -> str:
+        if not v:
+            raise ValueError("El título no puede estar vacío.")
+        return v
+
+    @field_validator("content")
+    @classmethod
+    def validate_content(cls, v: str) -> str:
+        if len(v) < 10:
+            raise ValueError("El contenido debe tener al menos 10 caracteres.")
+        return v
+
 
 class PostUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     title: Optional[str] = Field(default=None, min_length=3, max_length=220)
     content: Optional[str] = Field(default=None, min_length=10)
     status: Optional[PostStatus] = None
     category_id: Optional[int] = None
     tag_ids: Optional[list[int]] = None
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and not v:
+            raise ValueError("El título no puede estar vacío.")
+        return v
+
+    @field_validator("content")
+    @classmethod
+    def validate_content(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and len(v) < 10:
+            raise ValueError("El contenido debe tener al menos 10 caracteres.")
+        return v
 
 
 class AuthorSummary(BaseModel):
@@ -89,6 +151,7 @@ class PaginatedPostsResponse(BaseModel):
 
 
 class CommentCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     content: str = Field(min_length=1, max_length=2000)
 
     @field_validator("content")
@@ -101,6 +164,7 @@ class CommentCreate(BaseModel):
 
 
 class CommentUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     content: str = Field(min_length=1, max_length=2000)
 
     @field_validator("content")
