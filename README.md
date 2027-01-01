@@ -1,180 +1,254 @@
 # TECHWARE Blog API
 
-API REST construida con **FastAPI** y **SQLAlchemy** para el blog de TECHWARE. Este proyecto maneja usuarios, artículos (públicos y borradores), categorías, etiquetas y comentarios, con seguridad mediante tokens JWT, permisos por rol (RBAC), caché en memoria con invalidación automática y protección contra abusos (Rate Limiting `429`).
+Esta es mi API para el blog de TECHWARE. Con ella se pueden registrar usuarios, iniciar sesión, publicar artículos (o guardarlos como borrador), organizarlos por categorías y etiquetas, y comentar.
+
+Está hecha con **FastAPI** y **SQLAlchemy**. Usa tokens JWT para la sesión, permisos según el rol, caché para las lecturas y un límite de peticiones para frenar abusos.
+
+## Contenido
+1. [Cómo correrlo](#1-cómo-correrlo)
+2. [Cómo llegué a esta solución](#2-cómo-llegué-a-esta-solución)
+3. [Qué puede hacer cada rol](#3-qué-puede-hacer-cada-rol)
+4. [Endpoints](#4-endpoints)
+5. [Seguridad](#5-seguridad)
+6. [Problemas que me encontré](#6-problemas-que-me-encontré)
+7. [Reto extra: límite de peticiones y caché](#7-reto-extra-límite-de-peticiones-y-caché)
+8. [Cómo probarlo](#8-cómo-probarlo)
 
 ---
 
-## Tabla de contenidos
-1. [Instalación y comandos (paso a paso)](#1-instalación-y-comandos)
-2. [Arquitectura y decisiones de stack](#2-arquitectura-y-decisiones-de-stack)
-3. [JWT, protección de borradores (`draft`) y errores uniformes](#3-jwt-protección-de-borradores-draft-y-errores-uniformes)
-4. [Bugs reales encontrados y cómo se resolvieron](#4-bugs-reales-encontrados-y-cómo-se-resolvieron)
-5. [Evidencia del reto extra (Rate Limiting y Caché)](#5-evidencia-del-reto-extra-rate-limiting-y-caché)
-6. [Guía rápida de pruebas (Swagger y Postman)](#6-guía-rápida-de-pruebas-swagger-y-postman)
+## 1. Cómo correrlo
 
----
+Necesitas **Python 3.10 o superior** y **Git**.
 
-## 1. Instalación y comandos
-
-### Requisitos previos
-- Tener instalada **Python 3.10+** (en macOS/Linux se suele invocar con `python3`).
-- Tener **Git** para clonar o subir cambios.
-- Un editor como **VS Code**.
-
-### Paso a paso desde cero
-1. **Crear y activar el entorno virtual (`venv`)**  
-   Un entorno virtual es una "caja aislada" para que las librerías de este proyecto no choquen con otros proyectos de tu computadora.
-   ```bash
-   python3 -m venv venv
-   source venv/bin/activate
-   ```
-   *(Sabrás que está activo porque verás `(venv)` al inicio de tu terminal).*
-
-2. **Instalar dependencias**
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-3. **Configurar variables de entorno**  
-   Copia el archivo de ejemplo `.env.example` a `.env`. Ahí viven configuraciones sensibles (como la llave secreta para firmar tokens o la URL de la base de datos).
-   ```bash
-   cp .env.example .env
-   ```
-
-4. **Poblar la base de datos con datos iniciales (Seed)**  
-   Este comando crea las tablas si no existen e inserta usuarios, categorías, etiquetas, artículos (publicados y borrador) y un comentario de ejemplo. Si ya existen usuarios, omite la carga para no duplicar.
-   ```bash
-   python -m app.seed
-   ```
-
-5. **Levantar el servidor en modo desarrollo**
-   ```bash
-   uvicorn app.main:app --reload
-   ```
-
-### URLs útiles una vez encendido
-- **Health Check (¿está vivo el servidor?):** `http://127.0.0.1:8000/api/health`
-- **Documentación interactiva (Swagger / OpenAPI):** `http://127.0.0.1:8000/api/docs`
-- **Documentación alternativa (ReDoc):** `http://127.0.0.1:8000/api/redoc`
-
-### Usuarios de prueba creados por el Seed
-| Rol | Correo | Contraseña | Para qué sirve |
-| :--- | :--- | :--- | :--- |
-| **Admin** | `admin@techware.dev` | `Admin1234!` | Administrar categorías/etiquetas y gestionar cualquier post o comentario. |
-| **Author** | `author@techware.dev` | `Author1234!` | Crear artículos y editar/eliminar **solo** sus propios artículos. |
-| **User** | `user@techware.dev` | `User1234!` | Leer contenido público y comentar (no puede crear posts ni taxonomías). |
-
----
-
-## 2. Arquitectura y decisiones de stack
-
-### Estructura del proyecto
-```text
-techware-blog-api/
-├── app/
-│   ├── api/v1/          # Endpoints (auth, posts, taxonomies)
-│   ├── core/            # Base de datos, seguridad JWT, caché, rate limiter, excepciones
-│   ├── models/          # Modelos SQLAlchemy (User, Post, Category, Tag, Comment)
-│   ├── schemas/         # Esquemas Pydantic (validación de entrada/salida)
-│   ├── utils/           # Utilidades (por ejemplo, generación de slugs)
-│   ├── main.py          # Punto de entrada de FastAPI, CORS, middlewares y handlers
-│   └── seed.py          # Datos iniciales de prueba
-├── docs/                # Colección de Postman exportada
-├── .env.example         # Plantilla de variables de entorno
-├── .gitignore           # Exclusiones de Git (.env, venv/, *.db)
-└── requirements.txt     # Dependencias fijadas
+**1. Clonar el proyecto**
+```bash
+git clone https://github.com/victorg3313/techware-blog-api.git
+cd techware-blog-api
 ```
 
-### ¿Por qué se eligió este stack?
-- **FastAPI:** Permite validar datos automáticamente con Pydantic, genera documentación OpenAPI/Swagger sin esfuerzo extra y mantiene un rendimiento alto.
-- **SQLAlchemy:** Facilita modelar relaciones (como posts con etiquetas o comentarios por usuario) y permite cambiar de **SQLite** (ideal para arrancar local sin instalar motores) a **PostgreSQL** en producción ajustando `DATABASE_URL`.
+**2. Crear y activar el entorno virtual** (sirve para que las librerías de este proyecto no se mezclen con las de otros)
+```bash
+# macOS / Linux
+python3 -m venv venv
+source venv/bin/activate
 
-### ¿Qué se descartó y por qué?
-- **Microservicios:** Para el alcance de un blog añadirían latencia, despliegues múltiples y complejidad operativa innecesaria.
-- **ORMs pesados o sin control de sesión:** Se prefirió un patrón explícito con `get_db()` para cerrar conexiones de forma predecible.
+# Windows (PowerShell)
+python -m venv venv
+venv\Scripts\Activate.ps1
+```
 
-### Seguridad en el repositorio
-- `.env`, `venv/` y archivos `*.db` están excluidos en `.gitignore` para evitar filtrar secretos, archivos locales pesados o bases de datos de desarrollo.
+**3. Instalar las dependencias**
+```bash
+pip install -r requirements.txt
+```
+
+**4. Crear el archivo `.env`**
+```bash
+cp .env.example .env
+```
+
+| Variable | Para qué sirve |
+| :--- | :--- |
+| `APP_NAME` | Nombre de la aplicación |
+| `ENV` | Entorno (`development`) |
+| `DATABASE_URL` | Dónde está la base de datos |
+| `JWT_SECRET_KEY` | Clave para firmar los tokens. **Es obligatoria** y en producción debe ser larga y secreta |
+| `JWT_ALGORITHM` | Algoritmo del token (`HS256`) |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Cuántos minutos dura la sesión |
+| `CORS_ORIGINS` | Qué páginas web pueden llamar a la API |
+
+**5. Cargar los datos de prueba**
+```bash
+python -m app.seed
+```
+Crea las tablas y agrega usuarios, categorías, etiquetas, dos artículos publicados, un borrador y un comentario. Si ya hay usuarios, no hace nada para no duplicar datos.
+
+**6. Levantar el servidor**
+```bash
+uvicorn app.main:app --reload
+```
+
+Ya encendido:
+- Estado del servidor: `http://127.0.0.1:8000/api/health`
+- Documentación interactiva (Swagger): `http://127.0.0.1:8000/api/docs`
+- ReDoc: `http://127.0.0.1:8000/api/redoc`
+
+### Usuarios de prueba
+| Rol | Correo | Contraseña |
+| :--- | :--- | :--- |
+| Admin | `admin@techware.dev` | `Admin1234!` |
+| Author | `author@techware.dev` | `Author1234!` |
+| User | `user@techware.dev` | `User1234!` |
 
 ---
 
-## 3. JWT, protección de borradores (`draft`) y errores uniformes
+## 2. Cómo llegué a esta solución
 
-### Autenticación con JWT (`HS256`)
-1. El usuario envía `email` y `password` a `POST /api/v1/auth/login`.
-2. El servidor verifica la contraseña contra su hash (`bcrypt`).
-3. Si es válida, firma un **JWT** con `sub` (ID del usuario), `role` y expiración (`exp`).
-4. En peticiones protegidas, el cliente envía `Authorization: Bearer <token>`. Se usa `HTTPBearer(auto_error=False)` para que el candado funcione bien en Swagger y los fallos pasen por el formato uniforme de error.
+### Por qué estas herramientas
+- **FastAPI:** revisa solo que los datos que llegan estén bien y genera la documentación Swagger automáticamente. Así me pude concentrar en las reglas del blog.
+- **SQLAlchemy:** me permite manejar las tablas y sus relaciones desde Python.
+- **SQLite:** el blog tiene datos muy relacionados (un artículo tiene autor, categoría, etiquetas y comentarios), así que una base relacional era lo natural. SQLite además no necesita instalar un servidor, por lo que cualquiera puede probar el proyecto rápido. Para producción usaría PostgreSQL, cambiando `DATABASE_URL` e instalando su driver (todavía no lo he probado).
 
-### RBAC (Roles) y propiedad de recursos
-- **Rol por defecto al registrarse:** `POST /api/v1/auth/register` siempre asigna `user` para evitar escalada de privilegios desde el registro.
-- **Permisos por rol:**
-  - `GET` de posts, categorías, etiquetas y comentarios: público.
-  - `POST/PUT/DELETE` de categorías y etiquetas: solo `admin` (`403` si no lo es).
-  - `POST` de posts: `author` o `admin`.
-  - `PUT/DELETE` de posts: `admin` en cualquiera; `author` **solo** en los suyos (`403` si intenta tocar uno ajeno).
-  - `PUT/DELETE` de comentarios: `admin` en cualquiera; el dueño del comentario **solo** en el suyo (`403` si no lo es).
+### Qué descarté
+- **Microservicios:** para un blog de este tamaño solo complicaban el despliegue.
+- **Una base de datos no relacional:** habría tenido que cuidar a mano las relaciones entre los datos.
 
-### Protección de borradores (`draft`)
-- **Listado (`GET /api/v1/posts`):** Si la petición es anónima o de un `user`, solo se devuelven artículos con `status = published`.
-- **Detalle (`GET /api/v1/posts/{id_or_slug}`):** Si un artículo es `draft` y quien consulta no es el autor dueño ni `admin`, se responde **`404`** (en lugar de filtrar que existe un borrador privado).
+### Cómo está organizado
+```text
+app/
+├── api/v1/     # Los endpoints (auth, users, posts, comments, taxonomías)
+├── core/       # Base de datos, seguridad, caché, límite de peticiones y errores
+├── models/     # Las tablas
+├── schemas/    # Validación de lo que entra y sale
+├── utils/      # Utilidades, como generar los slugs
+├── main.py     # Arranque de la aplicación y CORS
+└── seed.py     # Datos de prueba
+docs/           # Colección de Postman
+```
+Lo separé así para que cada cosa tenga su lugar y sea fácil encontrarla.
 
-### Formato uniforme de errores
-Todas las respuestas de error siguen la misma estructura (sin exponer stack traces):
+### Modelo de datos
+- Un **usuario** tiene muchos artículos y muchos comentarios.
+- Un **artículo** tiene un autor, puede tener una categoría, varias etiquetas y varios comentarios.
+- Una **etiqueta** puede estar en varios artículos.
+
+---
+
+## 3. Qué puede hacer cada rol
+
+| Acción | Sin sesión | User | Author | Admin |
+| :--- | :---: | :---: | :---: | :---: |
+| Leer artículos publicados | Sí | Sí | Sí | Sí |
+| Ver borradores | No | No | Solo los suyos | Todos |
+| Comentar | No | Sí | Sí | Sí |
+| Editar o borrar comentarios | No | Los suyos | Los suyos | Todos |
+| Crear artículos | No | No | Sí | Sí |
+| Editar o borrar artículos | No | No | Los suyos | Todos |
+| Administrar categorías y etiquetas | No | No | No | Sí |
+| Ver y editar su perfil | No | Sí | Sí | Sí |
+
+Quien se registra siempre entra como `user`, para que nadie pueda darse permisos de más.
+
+---
+
+## 4. Endpoints
+
+| Método y ruta | Qué hace |
+| :--- | :--- |
+| `POST /api/v1/auth/register` | Crear una cuenta |
+| `POST /api/v1/auth/login` | Iniciar sesión y obtener el token |
+| `GET /api/v1/auth/me` | Ver quién tiene la sesión |
+| `GET, PATCH /api/v1/users/me` | Ver mi perfil o cambiar mi nombre |
+| `GET /api/v1/users/{id}` | Ver un perfil (solo el propio, o cualquiera si eres admin) |
+| `GET, POST /api/v1/posts` | Listar o crear artículos |
+| `GET /api/v1/posts/{id_o_slug}` | Ver un artículo |
+| `PUT, DELETE /api/v1/posts/{id}` | Editar o borrar un artículo |
+| `GET, POST /api/v1/posts/{id}/comments` | Ver o crear comentarios |
+| `PUT, DELETE /api/v1/comments/{id}` | Editar o borrar un comentario |
+| `GET, POST /api/v1/categories` y `/api/v1/tags` | Listar o crear |
+| `PUT, DELETE /api/v1/categories/{id}` y `/api/v1/tags/{id}` | Editar o borrar |
+| `GET /api/health` | Revisar que el servidor funciona |
+
+El listado de artículos acepta `page`, `limit`, `q` (buscar texto), `category`, `tag` y `status` (`draft` o `published`). La respuesta incluye `page`, `limit`, `total` y `totalPages`.
+
+```text
+GET /api/v1/posts?page=1&limit=10&category=backend&status=published
+```
+
+---
+
+## 5. Seguridad
+
+### Inicio de sesión
+1. El usuario manda su correo y contraseña.
+2. La contraseña se compara con el hash guardado (`bcrypt`). Nunca se guarda en texto plano.
+3. Si es correcta, se genera un token JWT con su ID, su rol y una fecha de expiración.
+4. En las rutas protegidas se manda como `Authorization: Bearer <token>`.
+
+### Permisos
+Primero se revisa que el token sea válido (`401` si no). Después se revisa el rol y si el recurso es suyo (`403` si no le corresponde).
+
+### Borradores
+Si alguien pide un borrador que no puede ver, la API responde `404` y no `403`, para no revelar que existe. Esto aplica al detalle del artículo y a sus comentarios.
+
+### Errores
+Todos tienen la misma forma y no muestran detalles internos del servidor:
 ```json
 {
   "error": {
     "code": "FORBIDDEN",
-    "message": "No tienes permisos para realizar esta acción."
+    "message": "No puedes ver este perfil."
   }
 }
 ```
-Códigos HTTP cubiertos: `400`, `401`, `403`, `404`, `422`, `429` y `500`.
+Códigos usados: `400`, `401`, `403`, `404`, `422`, `429` y `500`.
+
+### Repositorio
+El archivo `.env`, los entornos virtuales y las bases de datos locales están en `.gitignore`.
 
 ---
 
-## 4. Bugs reales encontrados y cómo se resolvieron
+## 6. Problemas que me encontré
 
-1. **Dependencia faltante en el entorno (`slowapi`)**
-   - *Qué pasó:* Al integrar el Rate Limiter, el editor reportaba imports no resueltos porque `slowapi` no estaba instalado dentro del `venv` activo.
-   - *Solución:* Se verificó el intérprete activo `(venv)`, se instaló `slowapi` y se actualizó `requirements.txt`.
+### Un autor podía ver borradores de otros
+- **Qué pasaba:** revisando el código antes de entregar, salió que el listado solo escondía los borradores a visitantes y usuarios normales. Un `author` veía los de todos. Los comentarios de un borrador tampoco estaban protegidos.
+- **Cómo lo arreglé:** el listado de un autor ahora muestra lo publicado y sus propios borradores, y los comentarios usan la misma regla que el artículo.
 
-2. **Error `500` dentro del manejador de `RateLimitExceeded`**
-   - *Qué pasó:* Al probar el límite en `/api/v1/auth/login`, los primeros intentos devolvieron `401`, pero el 6to cayó en `500` por intentar leer un atributo inexistente en la excepción de `slowapi`.
-   - *Solución:* Se ajustó `rate_limit_handler` en `app/main.py` para devolver explícitamente `JSONResponse(status_code=429, content={"error": {"code": "TOO_MANY_REQUESTS", ...}}, headers={"Retry-After": "60"})`.
+### Un comentario de puros espacios tiraba un error `500`
+- **Qué pasaba:** al agregar la validación, el manejador de errores intentaba convertir a JSON el error interno completo y fallaba.
+- **Cómo lo arreglé:** ahora solo devuelve el campo, el mensaje y el tipo de error. La respuesta correcta es `422`.
+
+### El límite de peticiones respondía `500`
+- **Qué pasaba:** en el login, los primeros intentos daban `401`, pero el sexto fallaba con `500` porque el manejador leía un dato que la excepción de `slowapi` no tiene.
+- **Cómo lo arreglé:** cambié el manejador para que responda `429` con su mensaje y la cabecera `Retry-After`.
+
+### Faltaba `slowapi` en el entorno
+- **Qué pasaba:** al agregar el límite de peticiones, el editor marcaba los imports como no encontrados.
+- **Cómo lo arreglé:** revisé que el entorno virtual correcto estuviera activo, instalé la librería y actualicé `requirements.txt`.
 
 ---
 
-## 5. Evidencia del reto extra (Rate Limiting y Caché)
+## 7. Reto extra: límite de peticiones y caché
 
-### Rate Limiting (`429 Too Many Requests`)
-- `POST /api/v1/auth/login`: `5/minute` por IP (ayuda a frenar fuerza bruta).
-- `POST /api/v1/posts/{post_id}/comments`: `10/minute` por IP (ayuda a frenar spam).
+Implementé dos de los tres mecanismos.
 
-Prueba rápida en terminal:
+### Límite de peticiones
+- Login: **5 por minuto** por IP, contra ataques de fuerza bruta.
+- Crear comentarios: **10 por minuto** por IP, contra el spam.
+
+Resultados obtenidos en local:
+```text
+6 intentos de login con contraseña mala: 401, 401, 401, 401, 401, 429
+Cabecera en el último intento:           retry-after: 60
+11 comentarios seguidos:                 201 (diez veces), 429
+```
+
+Para repetir la prueba del login (macOS / Linux), con el servidor encendido:
 ```bash
 for i in {1..6}; do
-  echo "Intento $i:"
-  curl -i -s -X POST http://127.0.0.1:8000/api/v1/auth/login \
+  curl -s -o /dev/null -w "Intento $i: %{http_code}\n" \
+    -X POST http://127.0.0.1:8000/api/v1/auth/login \
     -H "Content-Type: application/json" \
-    -d '{"email":"user@techware.dev","password":"wrong"}' | head -n 12
+    -d '{"email":"user@techware.dev","password":"incorrecta"}'
 done
 ```
-Resultado esperado al exceder el límite: `HTTP/1.1 429 Too Many Requests`, cabecera `retry-after: 60` y el JSON uniforme con `TOO_MANY_REQUESTS`.
 
-### Caché con invalidación (`TTLCache`)
-- Los listados públicos de `GET /api/v1/posts` se guardan en `posts_cache` con TTL para reducir consultas repetidas.
-- Cada vez que se crea, edita o elimina un post, categoría o etiqueta, se ejecuta `posts_cache.invalidate_prefix("posts:")` para evitar servir datos desactualizados.
+### Caché
+Los listados públicos y el detalle (por slug) de artículos publicados se guardan 60 segundos en memoria. Al crear, editar o borrar artículos, categorías o etiquetas se limpia la caché, así no se ven datos viejos.
+
+Prueba realizada: se pidió un artículo publicado (`200`), un admin lo pasó a borrador y al pedirlo otra vez sin sesión respondió `404`.
+
+**Limitación:** la caché y el límite viven en la memoria del servidor. Si hubiera varios servidores, usaría Redis.
 
 ---
 
-## 6. Guía rápida de pruebas (Swagger y Postman)
+## 8. Cómo probarlo
 
-- **Colección exportada:** `docs/TECHWARE_Blog_API.postman_collection.json` (incluye variables `base_url` y `token`).
-- **Flujo recomendado:**
-  1. Probar `GET /api/health` (`200`).
-  2. Probar `GET /api/v1/posts` sin token (`200`, solo publicados).
-  3. Intentar `GET /api/v1/posts/borrador-optimizacion-indices-sql` sin token (`404`).
-  4. Hacer login con `author@techware.dev`, guardar el token y probar `POST /api/v1/categories` (`403`).
-  5. Hacer login con `admin@techware.dev` para operaciones administrativas.
+La colección de Postman está en `docs/TECHWARE_Blog_API.postman_collection.json`. Después de hacer login, copia el `access_token` en la variable `token`. Todos los endpoints también se pueden probar desde Swagger.
 
+Un recorrido rápido:
+1. `GET /api/health` responde `200`.
+2. `GET /api/v1/posts` sin token solo muestra artículos publicados.
+3. `GET /api/v1/posts/borrador-optimizacion-indices-sql` sin token responde `404`.
+4. Login con `author@techware.dev` e intentar crear una categoría: responde `403`.
+5. Login con `admin@techware.dev` para las tareas de administración.
