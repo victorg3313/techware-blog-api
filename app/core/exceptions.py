@@ -47,7 +47,10 @@ def register_exception_handlers(app: FastAPI) -> None:
                 "error": {
                     "code": "VALIDATION_ERROR",
                     "message": "Datos de entrada inválidos.",
-                    "details": exc.errors(),
+                    "details": [
+                        {"loc": e["loc"], "msg": e["msg"], "type": e["type"]}
+                        for e in exc.errors()
+                    ],
                 }
             },
         )
